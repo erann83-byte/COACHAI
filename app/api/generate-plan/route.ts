@@ -1,8 +1,8 @@
 import { generateObject } from 'ai'
+import { openai } from '@ai-sdk/openai'
 import { z } from 'zod'
 import { NextResponse } from 'next/server'
 import { getSessionUser } from '@/lib/supabase/server'
-import { createServiceClient } from '@/lib/supabase/service'
 
 const GOAL_LABELS: Record<string, string> = {
   weight_loss: 'ירידה במשקל ושריפת שומן',
@@ -40,13 +40,14 @@ const planSchema = z.object({
           instructions: z.string().describe('הוראות ביצוע קצרות בעברית'),
           order_index: z.number(),
         })
-      ).default([]),
+      ),
     })
   ).describe('7 ימים בשבוע — כולל ימי מנוחה'),
 })
 
 export async function POST(request: Request) {
   try {
+    // Auth check via local JWT read (no network call needed)
     const { user } = await getSessionUser()
     if (!user) {
       return NextResponse.json({ error: 'לא מחובר' }, { status: 401 })
@@ -60,29 +61,11 @@ export async function POST(request: Request) {
       limitations: string
     }
 
-    // Get trainer profile ID for the plan
-    const service = createServiceClient()
-    const { data: trainer } = await service
-      .from('profiles')
-      .select('id')
-      .eq('role', 'trainer')
-      .single()
-
-    const { data: clientRecord } = await service
-      .from('clients')
-      .select('id')
-      .eq('user_id', user.id)
-      .single()
-
-    if (!clientRecord) {
-      return NextResponse.json({ error: 'לא נמצא רשומת לקוח' }, { status: 404 })
-    }
-
     const daysList = availableDays.map((d) => DAY_NAMES[d]).join(', ')
 
-    // Generate with Claude via Vercel AI Gateway
+    // Generate plan with OpenAI — pure AI, no DB calls
     const { object: plan } = await generateObject({
-      model: 'anthropic/claude-sonnet-4-6',
+      model: openai('gpt-4o-mini'),
       schema: planSchema,
       system:
         'אתה מאמן כושר מקצועי בשם איתי אביבי. אתה יוצר תוכניות אימון מותאמות אישית בעברית. ' +
@@ -105,73 +88,13 @@ ${limitations ? `- מגבלות/פציעות: ${limitations}` : '- אין מגב
 - שמות תרגילים בעברית`,
     })
 
-    // Save to Supabase using service client (bypasses RLS)
-    const { data: savedPlan, error: planErr } = await service
-      .from('workout_plans')
-      .insert({
-        client_id: clientRecord.id,
-        trainer_id: trainer?.id ?? null,
-        name: plan.name,
-        description: plan.description,
-        is_active: true,
-      })
-      .select('id')
-      .single()
-
-    if (planErr || !savedPlan) {
-      console.error('Plan insert error:', planErr)
-      return NextResponse.json({ error: 'שגיאה בשמירת התוכנית' }, { status: 500 })
-    }
-
-    // Insert workout days and exercises
-    for (const day of plan.days) {
-      const { data: savedDay, error: dayErr } = await service
-        .from('workout_days')
-        .insert({
-          plan_id: savedPlan.id,
-          day_number: day.day_number,
-          day_name: day.day_name,
-          is_rest_day: day.is_rest_day,
-          order_index: day.order_index,
-        })
-        .select('id')
-        .single()
-
-      if (dayErr || !savedDay) continue
-
-      if (!day.is_rest_day && day.exercises.length > 0) {
-        await service.from('exercises').insert(
-          day.exercises.map((ex) => ({
-            workout_day_id: savedDay.id,
-            name: ex.name,
-            sets: ex.sets,
-            reps: ex.reps,
-            rest_seconds: ex.rest_seconds,
-            instructions: ex.instructions,
-            order_index: ex.order_index,
-          }))
-        )
-      }
-    }
-
-    // Update client profile with onboarding data and mark complete
-    await service
-      .from('clients')
-      .update({
-        goal,
-        fitness_level: fitnessLevel,
-        available_days: availableDays,
-        physical_limitations: limitations || null,
-        sessions_per_week: availableDays.length,
-        onboarding_completed: true,
-      })
-      .eq('id', clientRecord.id)
-
+    // Return the generated plan — browser will save to Supabase directly
     return NextResponse.json({ plan })
   } catch (err) {
-    console.error('generate-plan error:', err)
+    const message = err instanceof Error ? err.message : String(err)
+    console.error('[generate-plan] AI error:', err)
     return NextResponse.json(
-      { error: 'שגיאה ביצירת התוכנית. נסה שוב.' },
+      { error: 'שגיאה ביצירת התוכנית. נסה שוב.', debug: message },
       { status: 500 }
     )
   }

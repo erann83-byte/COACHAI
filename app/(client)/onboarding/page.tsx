@@ -143,12 +143,12 @@ export default function OnboardingPage() {
   async function generatePlan() {
     setLoading(true)
     setError('')
-    // Cycle loading messages
     const interval = setInterval(() => {
       setLoadingMsgIdx((i) => (i + 1) % LOADING_MSGS.length)
     }, 1800)
 
     try {
+      // Step 1: Generate plan with AI (server-side, no Supabase)
       const res = await fetch('/api/generate-plan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -156,8 +156,54 @@ export default function OnboardingPage() {
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'שגיאה ביצירת התוכנית')
-      setPlan(data.plan)
-      // API already sets onboarding_completed: true
+
+      const generatedPlan = data.plan as GeneratedPlan
+
+      // Step 2: Save to Supabase from browser (browser→Supabase bypasses corporate proxy)
+      const supabase = createClient()
+      const { data: { session } } = await supabase.auth.getSession()
+      const user = session?.user
+      if (!user) throw new Error('לא מחובר — אין session')
+
+      console.log('[onboarding] user.id:', user.id)
+
+      const { data: clientRecord, error: clientErr } = await supabase
+        .from('clients')
+        .select('id')
+        .eq('user_id', user.id)
+        .single()
+
+      console.log('[onboarding] clientRecord:', clientRecord, 'error:', clientErr)
+      if (!clientRecord) throw new Error(`לא נמצא רשומת לקוח — ${clientErr?.message ?? 'unknown'}`)
+
+      const { data: savedPlan, error: planErr } = await supabase
+        .from('workout_plans')
+        .insert({ client_id: clientRecord.id, trainer_id: null, name: generatedPlan.name, description: generatedPlan.description, is_active: true })
+        .select('id')
+        .single()
+      if (planErr || !savedPlan) throw new Error('שגיאה בשמירת התוכנית')
+
+      for (const day of generatedPlan.days) {
+        const { data: savedDay } = await supabase
+          .from('workout_days')
+          .insert({ plan_id: savedPlan.id, day_number: day.day_number, day_name: day.day_name, is_rest_day: day.is_rest_day, order_index: day.order_index })
+          .select('id')
+          .single()
+        if (!savedDay) continue
+
+        if (!day.is_rest_day && day.exercises.length > 0) {
+          await supabase.from('exercises').insert(
+            day.exercises.map((ex) => ({ workout_day_id: savedDay.id, name: ex.name, sets: ex.sets, reps: ex.reps, rest_seconds: ex.rest_seconds, instructions: ex.instructions, order_index: ex.order_index }))
+          )
+        }
+      }
+
+      await supabase
+        .from('clients')
+        .update({ goal, fitness_level: fitnessLevel, available_days: availableDays, physical_limitations: limitations || null, sessions_per_week: availableDays.length, onboarding_completed: true })
+        .eq('user_id', user.id)
+
+      setPlan(generatedPlan)
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'שגיאה. נסה שוב.')
     } finally {
