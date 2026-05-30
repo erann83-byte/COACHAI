@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
 import { redirect } from 'next/navigation'
 
 export type AuthState = { error: string } | null
@@ -64,13 +65,51 @@ export async function signupAction(
   }
 
   const supabase = await createClient()
+  console.log('[signup] calling signUp for:', email)
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: { data: { full_name: fullName, role } },
   })
+  console.log('[signup] result:', { userId: data.user?.id, hasSession: !!data.session, error: error?.message })
 
   if (error) return { error: translateAuthError(error.message) }
+
+  // Ensure profile + client exist (fallback if trigger failed)
+  if (data.user) {
+    try {
+      const service = createServiceClient()
+      const { data: existingProfile } = await service
+        .from('profiles')
+        .select('id')
+        .eq('id', data.user.id)
+        .single()
+
+      if (!existingProfile) {
+        await service.from('profiles').insert({
+          id: data.user.id,
+          full_name: fullName,
+          role,
+        })
+
+        if (role === 'client') {
+          const { data: trainer } = await service
+            .from('profiles')
+            .select('id')
+            .eq('role', 'trainer')
+            .single()
+
+          await service.from('clients').insert({
+            user_id: data.user.id,
+            trainer_id: trainer?.id ?? null,
+          })
+        }
+      }
+    } catch (e) {
+      console.error('Profile creation fallback failed:', e)
+      // Don't block signup — trigger may have succeeded
+    }
+  }
 
   if (!data.session) {
     redirect('/check-email')
@@ -87,6 +126,8 @@ function translateAuthError(message: string): string {
     'Password should be at least 6 characters': 'הסיסמה חייבת להכיל לפחות 6 תווים',
     'signup is disabled': 'ההרשמה מושבתת כרגע',
     'Email rate limit exceeded': 'יותר מדי ניסיונות. נסה שוב בעוד מספר דקות.',
+    'Database error saving new user': 'שגיאה ביצירת החשבון. נסה שוב.',
+    'Anonymous sign-ins are disabled': 'יש למלא אימייל וסיסמה',
   }
-  return map[message] ?? 'שגיאה. נסה שוב.'
+  return map[message] ?? `שגיאה: ${message}`
 }

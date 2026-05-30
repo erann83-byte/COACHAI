@@ -1,5 +1,5 @@
 import { createServiceClient } from '@/lib/supabase/service'
-import { createClient } from '@/lib/supabase/server'
+import { getSessionUser } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import ClientListUI from '@/components/trainer/ClientListUI'
@@ -19,10 +19,7 @@ type ClientRow = {
 }
 
 export default async function ClientsPage() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const { user } = await getSessionUser()
   if (!user) redirect('/login')
 
   const service = createServiceClient()

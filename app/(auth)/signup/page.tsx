@@ -1,7 +1,8 @@
 'use client'
 
-import { useActionState, useState } from 'react'
-import { signupAction } from '../actions'
+import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { createClient } from '@/lib/supabase/client'
 
 const ROLES = [
   {
@@ -18,10 +19,73 @@ const ROLES = [
   },
 ]
 
+function translateError(message: string): string {
+  const map: Record<string, string> = {
+    'Invalid login credentials': 'אימייל או סיסמה שגויים',
+    'Email not confirmed': 'יש לאמת את האימייל תחילה — בדוק את תיבת הדואר שלך',
+    'User already registered': 'כבר קיים משתמש עם אימייל זה',
+    'Password should be at least 6 characters': 'הסיסמה חייבת להכיל לפחות 6 תווים',
+    'signup is disabled': 'ההרשמה מושבתת כרגע',
+    'Email rate limit exceeded': 'יותר מדי ניסיונות. נסה שוב בעוד מספר דקות.',
+    'Database error saving new user': 'שגיאה ביצירת החשבון. נסה שוב.',
+    'Anonymous sign-ins are disabled': 'יש למלא אימייל וסיסמה',
+  }
+  return map[message] ?? `שגיאה: ${message}`
+}
+
 export default function SignupPage() {
-  const [state, action, isPending] = useActionState(signupAction, null)
+  const router = useRouter()
   const [role, setRole] = useState<'client' | 'trainer'>('client')
   const [showPassword, setShowPassword] = useState(false)
+  const [isPending, setIsPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    setError(null)
+    setIsPending(true)
+
+    const form = e.currentTarget
+    const email = (form.elements.namedItem('email') as HTMLInputElement).value
+    const password = (form.elements.namedItem('password') as HTMLInputElement).value
+    const fullName = (form.elements.namedItem('full_name') as HTMLInputElement).value
+    const trainerCode = (form.elements.namedItem('trainer_code') as HTMLInputElement)?.value ?? ''
+
+    if (!email || !password || !fullName) {
+      setError('יש למלא את כל השדות')
+      setIsPending(false)
+      return
+    }
+    if (password.length < 6) {
+      setError('הסיסמה חייבת להכיל לפחות 6 תווים')
+      setIsPending(false)
+      return
+    }
+    if (role === 'trainer' && trainerCode !== 'ITAI2024') {
+      setError('קוד מאמן שגוי. פנה לאיתי לקבלת הקוד.')
+      setIsPending(false)
+      return
+    }
+
+    const supabase = createClient()
+    const { data, error: signupError } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { full_name: fullName, role } },
+    })
+
+    if (signupError) {
+      setError(translateError(signupError.message))
+      setIsPending(false)
+      return
+    }
+
+    if (!data.session) {
+      router.push('/check-email')
+    } else {
+      router.push(role === 'trainer' ? '/trainer' : '/onboarding')
+    }
+  }
 
   return (
     <div dir="rtl" className="auth-fade-in">
@@ -59,7 +123,7 @@ export default function SignupPage() {
       </div>
 
       {/* Error */}
-      {state?.error && (
+      {error && (
         <div
           className="rounded-xl p-3.5 mb-5 text-sm auth-fade-in"
           style={{
@@ -69,14 +133,11 @@ export default function SignupPage() {
             fontFamily: 'var(--font-rubik)',
           }}
         >
-          {state.error}
+          {error}
         </div>
       )}
 
-      <form action={action} className="space-y-5">
-        {/* Hidden role field */}
-        <input type="hidden" name="role" value={role} />
-
+      <form onSubmit={handleSubmit} className="space-y-5">
         {/* Role Selection */}
         <div className="auth-fade-in-1">
           <label

@@ -1,5 +1,5 @@
 import { streamText } from 'ai'
-import { createClient } from '@/lib/supabase/server'
+import { createClient, getSessionUser } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 
 const GOAL_MAP: Record<string, string> = {
@@ -15,11 +15,10 @@ const LEVEL_MAP: Record<string, string> = {
 }
 
 export async function POST(request: Request) {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const { user } = await getSessionUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+  const supabase = await createClient()
 
   const { messages } = await request.json()
 

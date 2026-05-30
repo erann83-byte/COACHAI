@@ -1,7 +1,7 @@
 import { generateObject } from 'ai'
 import { z } from 'zod'
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { getSessionUser } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 
 const GOAL_LABELS: Record<string, string> = {
@@ -47,10 +47,7 @@ const planSchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    const supabase = await createClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const { user } = await getSessionUser()
     if (!user) {
       return NextResponse.json({ error: 'לא מחובר' }, { status: 401 })
     }

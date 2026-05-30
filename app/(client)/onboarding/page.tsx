@@ -157,16 +157,7 @@ export default function OnboardingPage() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'שגיאה ביצירת התוכנית')
       setPlan(data.plan)
-
-      // Mark onboarding complete
-      const supabase = createClient()
-      const { data: { user } } = await supabase.auth.getUser()
-      if (user) {
-        await supabase
-          .from('clients')
-          .update({ onboarding_completed: true })
-          .eq('user_id', user.id)
-      }
+      // API already sets onboarding_completed: true
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'שגיאה. נסה שוב.')
     } finally {

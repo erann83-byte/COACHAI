@@ -1,11 +1,73 @@
 'use client'
 
-import { useActionState, useState } from 'react'
-import { loginAction } from '../actions'
+import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { createClient } from '@/lib/supabase/client'
+
+function translateError(message: string): string {
+  const map: Record<string, string> = {
+    'Invalid login credentials': 'אימייל או סיסמה שגויים',
+    'Email not confirmed': 'יש לאמת את האימייל תחילה — בדוק את תיבת הדואר שלך',
+    'User already registered': 'כבר קיים משתמש עם אימייל זה',
+    'Password should be at least 6 characters': 'הסיסמה חייבת להכיל לפחות 6 תווים',
+    'signup is disabled': 'ההרשמה מושבתת כרגע',
+    'Email rate limit exceeded': 'יותר מדי ניסיונות. נסה שוב בעוד מספר דקות.',
+    'Anonymous sign-ins are disabled': 'יש למלא אימייל וסיסמה',
+  }
+  return map[message] ?? `שגיאה: ${message}`
+}
 
 export default function LoginPage() {
-  const [state, action, isPending] = useActionState(loginAction, null)
+  const router = useRouter()
   const [showPassword, setShowPassword] = useState(false)
+  const [isPending, setIsPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    setError(null)
+    setIsPending(true)
+
+    const form = e.currentTarget
+    const email = (form.elements.namedItem('email') as HTMLInputElement).value
+    const password = (form.elements.namedItem('password') as HTMLInputElement).value
+
+    if (!email || !password) {
+      setError('יש למלא את כל השדות')
+      setIsPending(false)
+      return
+    }
+
+    const supabase = createClient()
+
+    const { data: loginData, error: loginError } = await supabase.auth.signInWithPassword({ email, password })
+
+    if (loginError) {
+      setError(translateError(loginError.message))
+      setIsPending(false)
+      return
+    }
+
+    const user = loginData.user
+    if (!user) {
+      setError('שגיאה בהתחברות. נסה שנית.')
+      setIsPending(false)
+      return
+    }
+
+    const { data: profile } = await supabase
+      .from('profiles').select('role').eq('id', user.id).single()
+
+    if (profile?.role === 'trainer') {
+      router.push('/trainer')
+      return
+    }
+
+    const { data: client } = await supabase
+      .from('clients').select('onboarding_completed').eq('user_id', user.id).single()
+
+    router.push(client?.onboarding_completed ? '/dashboard' : '/onboarding')
+  }
 
   return (
     <div dir="rtl" className="auth-fade-in">
@@ -43,7 +105,7 @@ export default function LoginPage() {
       </div>
 
       {/* Error */}
-      {state?.error && (
+      {error && (
         <div
           className="rounded-xl p-3.5 mb-6 text-sm auth-fade-in"
           style={{
@@ -53,11 +115,11 @@ export default function LoginPage() {
             fontFamily: 'var(--font-rubik)',
           }}
         >
-          {state.error}
+          {error}
         </div>
       )}
 
-      <form action={action} className="space-y-5">
+      <form onSubmit={handleSubmit} className="space-y-5">
         {/* Email */}
         <div className="auth-fade-in-1">
           <label

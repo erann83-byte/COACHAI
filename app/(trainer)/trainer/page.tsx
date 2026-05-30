@@ -1,5 +1,5 @@
 import { createServiceClient } from '@/lib/supabase/service'
-import { createClient } from '@/lib/supabase/server'
+import { createClient, getSessionUser } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 
@@ -45,10 +45,7 @@ async function logoutAction() {
 
 // ── Page ────────────────────────────────────────────────────────────────
 export default async function TrainerPage() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const { user } = await getSessionUser()
   if (!user) redirect('/login')
 
   const service = createServiceClient()

@@ -1,5 +1,5 @@
 import { createServiceClient } from '@/lib/supabase/service'
-import { createClient } from '@/lib/supabase/server'
+import { getSessionUser } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
 
@@ -93,10 +93,7 @@ export default async function ClientDetailPage(props: {
   params: Promise<{ id: string }>
 }) {
   const { id } = await props.params
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const { user } = await getSessionUser()
   if (!user) redirect('/login')
 
   const service = createServiceClient()

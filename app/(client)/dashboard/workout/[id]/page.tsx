@@ -1,4 +1,4 @@
-import { createClient } from '@/lib/supabase/server'
+import { createClient, getSessionUser } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
 import ExerciseItem from '@/components/client/ExerciseItem'
@@ -25,12 +25,10 @@ export default async function WorkoutDetailPage(props: {
   params: Promise<{ id: string }>
 }) {
   const { id } = await props.params
-  const supabase = await createClient()
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const { user } = await getSessionUser()
   if (!user) redirect('/login')
+
+  const supabase = await createClient()
 
   const { data: workoutDay } = await supabase
     .from('workout_days')

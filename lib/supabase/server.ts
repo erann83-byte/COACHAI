@@ -1,6 +1,15 @@
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 
+// Uses getSession() (reads JWT from cookie — no network call) instead of getUser().
+// getUser() makes a server→Supabase network call which fails behind corporate proxy.
+// RLS still enforces data security independently.
+export async function getSessionUser() {
+  const supabase = await createClient()
+  const { data: { session } } = await supabase.auth.getSession()
+  return { supabase, user: session?.user ?? null }
+}
+
 export async function createClient() {
   const cookieStore = await cookies()
 

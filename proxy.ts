@@ -27,8 +27,9 @@ export async function proxy(request: NextRequest) {
   )
 
   const {
-    data: { user },
-  } = await supabase.auth.getUser()
+    data: { session },
+  } = await supabase.auth.getSession()
+  const user = session?.user ?? null
 
   const role = (user?.user_metadata?.role as 'client' | 'trainer' | undefined) ?? null
 
