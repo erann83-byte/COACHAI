@@ -44,7 +44,7 @@ export default function ClientDetailClient({ clientId }: { clientId: string }) {
       startOfMonth.setDate(1); startOfMonth.setHours(0, 0, 0, 0)
 
       const [clientRes, logsRes, chatRes, planRes] = await Promise.all([
-        supabase.from('clients').select('id, goal, fitness_level, sessions_per_week, physical_limitations, profiles(full_name, phone, created_at)').eq('id', clientId).single(),
+        supabase.from('clients').select('id, goal, fitness_level, sessions_per_week, physical_limitations, profiles!clients_user_id_fkey(full_name, phone, created_at)').eq('id', clientId).single(),
         supabase.from('workout_logs').select('id, completed_at, difficulty_rating, notes').eq('client_id', clientId).order('completed_at', { ascending: false }).limit(15),
         supabase.from('chat_messages').select('content, role, created_at').eq('client_id', clientId).order('created_at', { ascending: false }).limit(20),
         supabase.from('workout_plans').select('name, description').eq('client_id', clientId).eq('is_active', true).order('created_at', { ascending: false }).limit(1).maybeSingle(),

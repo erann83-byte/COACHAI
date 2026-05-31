@@ -44,7 +44,7 @@ export default function ClientsPage() {
       startOfMonth.setDate(1); startOfMonth.setHours(0, 0, 0, 0)
 
       const [clientsRes, logsRes] = await Promise.all([
-        supabase.from('clients').select('id, goal, sessions_per_week, profiles(full_name)').eq('onboarding_completed', true),
+        supabase.from('clients').select('id, goal, sessions_per_week, profiles!clients_user_id_fkey(full_name)').eq('onboarding_completed', true),
         supabase.from('workout_logs').select('client_id').gte('completed_at', startOfMonth.toISOString()),
       ])
 

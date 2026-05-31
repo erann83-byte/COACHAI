@@ -36,7 +36,7 @@ export default function PlansPage() {
 
     const { data: plansData } = await supabase
       .from('workout_plans')
-      .select('id, name, description, created_at, is_active, client_id, clients(user_id, profiles(full_name))')
+      .select('id, name, description, created_at, is_active, client_id, clients(user_id, profiles!clients_user_id_fkey(full_name))')
       .order('created_at', { ascending: false })
 
     if (!plansData) { setLoading(false); return }
