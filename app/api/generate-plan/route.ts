@@ -91,10 +91,9 @@ ${limitations ? `- מגבלות/פציעות: ${limitations}` : '- אין מגב
     // Return the generated plan — browser will save to Supabase directly
     return NextResponse.json({ plan })
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
     console.error('[generate-plan] AI error:', err)
     return NextResponse.json(
-      { error: 'שגיאה ביצירת התוכנית. נסה שוב.', debug: message },
+      { error: 'שגיאה ביצירת התוכנית. נסה שוב.' },
       { status: 500 }
     )
   }

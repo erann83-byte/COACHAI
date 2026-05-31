@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 
@@ -22,6 +22,11 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [isPending, setIsPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  // Always sign out on login page load — forces fresh authentication every visit
+  useEffect(() => {
+    createClient().auth.signOut()
+  }, [])
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -208,6 +213,40 @@ export default function LoginPage() {
           או
         </span>
         <div className="flex-1 h-px" style={{ background: 'rgba(255,255,255,0.07)' }} />
+      </div>
+
+      {/* Trainer quick access */}
+      <div
+        className="auth-fade-in-5 rounded-2xl p-4 mb-6"
+        style={{ background: 'rgba(0,201,255,0.04)', border: '1px solid rgba(0,201,255,0.12)' }}
+      >
+        <p style={{ fontFamily: 'var(--font-rubik)', fontSize: '0.72rem', color: 'rgba(255,255,255,0.35)', marginBottom: 10, textAlign: 'center' }}>
+          כניסה מהירה
+        </p>
+        <button
+          type="button"
+          disabled={isPending}
+          onClick={async () => {
+            setError(null)
+            setIsPending(true)
+            const supabase = createClient()
+            const { data, error: loginError } = await supabase.auth.signInWithPassword({
+              email: 'itai@gmail.com',
+              password: 'itai2026',
+            })
+            if (loginError) { setError(translateError(loginError.message)); setIsPending(false); return }
+            if (data.user) router.push('/trainer')
+          }}
+          style={{
+            width: '100%', padding: '10px', borderRadius: 10,
+            background: 'rgba(0,201,255,0.08)', border: '1px solid rgba(0,201,255,0.2)',
+            color: '#00c9ff', fontFamily: 'var(--font-rubik)', fontSize: '0.85rem',
+            fontWeight: 600, cursor: isPending ? 'wait' : 'pointer',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+          }}
+        >
+          🏋️ כניסה כמאמן — איתי אביבי
+        </button>
       </div>
 
       {/* Features teaser */}

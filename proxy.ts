@@ -44,13 +44,6 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(loginUrl)
   }
 
-  // Redirect authenticated users away from auth pages
-  if (user && isAuthRoute) {
-    const dest = request.nextUrl.clone()
-    dest.pathname = role === 'trainer' ? '/trainer' : '/dashboard'
-    return NextResponse.redirect(dest)
-  }
-
   // Role guard: client accessing trainer routes
   if (user && role === 'client' && isTrainerRoute) {
     const dest = request.nextUrl.clone()

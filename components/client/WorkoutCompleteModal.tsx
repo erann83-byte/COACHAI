@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { createClient } from '@/lib/supabase/client'
 
 const RATINGS = [
   { value: 1, emoji: '😴', label: 'קל מאוד' },
@@ -14,9 +15,11 @@ const RATINGS = [
 export default function WorkoutCompleteModal({
   workoutDayId,
   isCompletedToday,
+  onComplete,
 }: {
   workoutDayId: string
   isCompletedToday: boolean
+  onComplete?: () => void
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -74,17 +77,28 @@ export default function WorkoutCompleteModal({
   async function handleSubmit() {
     setLoading(true)
     try {
-      await fetch('/api/log-workout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          workout_day_id: workoutDayId,
-          difficulty_rating: rating || null,
-          notes: notes || null,
-        }),
+      const supabase = createClient()
+      const { data: { session } } = await supabase.auth.getSession()
+      const user = session?.user
+      if (!user) return
+
+      const { data: clientRecord } = await supabase
+        .from('clients')
+        .select('id')
+        .eq('user_id', user.id)
+        .single()
+      if (!clientRecord) return
+
+      await supabase.from('workout_logs').insert({
+        client_id: clientRecord.id,
+        workout_day_id: workoutDayId,
+        difficulty_rating: rating || null,
+        notes: notes || null,
       })
+
       setOpen(false)
-      router.refresh()
+      onComplete?.()
+      router.push('/dashboard')
     } finally {
       setLoading(false)
     }
@@ -179,7 +193,7 @@ export default function WorkoutCompleteModal({
                 marginBottom: 24,
               }}
             >
-              בחר את רמת הקושי שחשת
+              המאמן שלך יראה את הפרטים האלה
             </p>
 
             {/* Rating row */}
@@ -231,8 +245,8 @@ export default function WorkoutCompleteModal({
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="הערות אופציונליות... (למשל: הרגשתי חזק היום!)"
-              rows={2}
+              placeholder="הערות למאמן... (למשל: הרגשתי חזק היום, כאב קל בכתף)"
+              rows={3}
               className="auth-input resize-none"
               style={{ marginBottom: 16, lineHeight: 1.6 }}
               dir="rtl"

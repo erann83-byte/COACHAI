@@ -1,7 +1,8 @@
 'use client'
 
-import { useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useState, useEffect, Suspense } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
+import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 
 // ── Types ──────────────────────────────────────────────────────────────
@@ -14,6 +15,7 @@ type Exercise = {
   order_index: number
 }
 type WorkoutDay = {
+  id?: string
   day_number: number
   day_name: string
   is_rest_day: boolean
@@ -123,16 +125,62 @@ function SelectionCard({
 
 // ── Main Component ──────────────────────────────────────────────────────
 export default function OnboardingPage() {
+  return (
+    <Suspense>
+      <OnboardingContent />
+    </Suspense>
+  )
+}
+
+function OnboardingContent() {
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const isRebuild = searchParams.get('rebuild') === 'true'
   const [step, setStep] = useState(1)
   const [goal, setGoal] = useState('')
   const [fitnessLevel, setFitnessLevel] = useState('')
   const [availableDays, setAvailableDays] = useState<number[]>([])
   const [limitations, setLimitations] = useState('')
+  const [checking, setChecking] = useState(true)
   const [loading, setLoading] = useState(false)
   const [loadingMsgIdx, setLoadingMsgIdx] = useState(0)
   const [plan, setPlan] = useState<GeneratedPlan | null>(null)
   const [error, setError] = useState('')
+
+  // Redirect to dashboard if onboarding already completed (skip if rebuild mode)
+  useEffect(() => {
+    if (isRebuild) { setChecking(false); return }
+    const check = async () => {
+      const supabase = createClient()
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session?.user) { setChecking(false); return }
+      const { data: client } = await supabase
+        .from('clients')
+        .select('onboarding_completed')
+        .eq('user_id', session.user.id)
+        .single()
+      if (client?.onboarding_completed) {
+        router.replace('/dashboard')
+      } else {
+        setChecking(false)
+      }
+    }
+    check()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  if (checking) {
+    return (
+      <div style={{ background: '#0c1018', minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{
+          width: 36, height: 36, borderRadius: '50%',
+          border: '3px solid rgba(0,201,255,0.15)', borderTopColor: '#00c9ff',
+          animation: 'spin 0.8s linear infinite',
+        }} />
+        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+      </div>
+    )
+  }
 
   function toggleDay(idx: number) {
     setAvailableDays((prev) =>
@@ -165,16 +213,22 @@ export default function OnboardingPage() {
       const user = session?.user
       if (!user) throw new Error('לא מחובר — אין session')
 
-      console.log('[onboarding] user.id:', user.id)
-
-      const { data: clientRecord, error: clientErr } = await supabase
+      const { data: clientRecord } = await supabase
         .from('clients')
         .select('id')
         .eq('user_id', user.id)
         .single()
 
-      console.log('[onboarding] clientRecord:', clientRecord, 'error:', clientErr)
-      if (!clientRecord) throw new Error(`לא נמצא רשומת לקוח — ${clientErr?.message ?? 'unknown'}`)
+      if (!clientRecord) throw new Error('לא נמצא רשומת לקוח')
+
+      // In rebuild mode: deactivate existing active plans
+      if (isRebuild) {
+        await supabase
+          .from('workout_plans')
+          .update({ is_active: false })
+          .eq('client_id', clientRecord.id)
+          .eq('is_active', true)
+      }
 
       const { data: savedPlan, error: planErr } = await supabase
         .from('workout_plans')
@@ -183,6 +237,8 @@ export default function OnboardingPage() {
         .single()
       if (planErr || !savedPlan) throw new Error('שגיאה בשמירת התוכנית')
 
+      const savedDayIds: Record<number, string> = {}
+
       for (const day of generatedPlan.days) {
         const { data: savedDay } = await supabase
           .from('workout_days')
@@ -190,6 +246,8 @@ export default function OnboardingPage() {
           .select('id')
           .single()
         if (!savedDay) continue
+
+        savedDayIds[day.order_index] = savedDay.id
 
         if (!day.is_rest_day && day.exercises.length > 0) {
           await supabase.from('exercises').insert(
@@ -203,7 +261,11 @@ export default function OnboardingPage() {
         .update({ goal, fitness_level: fitnessLevel, available_days: availableDays, physical_limitations: limitations || null, sessions_per_week: availableDays.length, onboarding_completed: true })
         .eq('user_id', user.id)
 
-      setPlan(generatedPlan)
+      // Enrich plan with saved IDs so preview cards are clickable
+      setPlan({
+        ...generatedPlan,
+        days: generatedPlan.days.map((d) => ({ ...d, id: savedDayIds[d.order_index] })),
+      })
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'שגיאה. נסה שוב.')
     } finally {
@@ -556,61 +618,58 @@ export default function OnboardingPage() {
                 </div>
 
                 <div className="space-y-2.5 mb-8">
-                  {plan.days.map((day) => (
-                    <div
-                      key={day.order_index}
-                      className="flex items-center justify-between p-4 rounded-xl"
-                      style={{
-                        background: day.is_rest_day
-                          ? 'rgba(255,255,255,0.02)'
-                          : 'rgba(0,201,255,0.05)',
-                        border: day.is_rest_day
-                          ? '1px solid rgba(255,255,255,0.06)'
-                          : '1px solid rgba(0,201,255,0.15)',
-                      }}
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="text-xl">{day.is_rest_day ? '😴' : '💪'}</span>
-                        <div className="text-right">
-                          <div
-                            className="text-sm font-semibold"
-                            style={{ color: day.is_rest_day ? 'rgba(255,255,255,0.4)' : '#e2e8f0', fontFamily: 'var(--font-rubik)' }}
-                          >
-                            {day.day_name}
-                          </div>
-                          {!day.is_rest_day && day.exercises.length > 0 && (
-                            <div className="text-xs mt-0.5" style={{ color: 'rgba(255,255,255,0.35)' }}>
-                              {day.exercises.length} תרגילים
+                  {plan.days.map((day) => {
+                    const cardContent = (
+                      <div
+                        className="flex items-center justify-between p-4 rounded-xl"
+                        style={{
+                          background: day.is_rest_day ? 'rgba(255,255,255,0.02)' : 'rgba(0,201,255,0.05)',
+                          border: day.is_rest_day ? '1px solid rgba(255,255,255,0.06)' : '1px solid rgba(0,201,255,0.15)',
+                          cursor: !day.is_rest_day && day.id ? 'pointer' : 'default',
+                        }}
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className="text-xl">{day.is_rest_day ? '😴' : '💪'}</span>
+                          <div className="text-right">
+                            <div className="text-sm font-semibold" style={{ color: day.is_rest_day ? 'rgba(255,255,255,0.4)' : '#e2e8f0', fontFamily: 'var(--font-rubik)' }}>
+                              {day.day_name}
                             </div>
-                          )}
+                            {!day.is_rest_day && day.exercises.length > 0 && (
+                              <div className="text-xs mt-0.5" style={{ color: 'rgba(255,255,255,0.35)' }}>
+                                {day.exercises.length} תרגילים
+                              </div>
+                            )}
+                          </div>
                         </div>
+                        {!day.is_rest_day && (
+                          <div className="text-xs px-2.5 py-1 rounded-lg flex items-center gap-1" style={{ background: 'rgba(0,201,255,0.1)', color: '#00c9ff' }}>
+                            אימון {day.id ? '←' : ''}
+                          </div>
+                        )}
                       </div>
-                      {!day.is_rest_day && (
-                        <div
-                          className="text-xs px-2.5 py-1 rounded-lg"
-                          style={{ background: 'rgba(0,201,255,0.1)', color: '#00c9ff' }}
-                        >
-                          אימון
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                    )
+
+                    return !day.is_rest_day && day.id ? (
+                      <Link key={day.order_index} href={`/dashboard/workout/${day.id}`} style={{ textDecoration: 'none' }}>
+                        {cardContent}
+                      </Link>
+                    ) : (
+                      <div key={day.order_index}>{cardContent}</div>
+                    )
+                  })}
                 </div>
 
-                <button
-                  onClick={() => router.push('/dashboard')}
-                  className="w-full py-4 rounded-2xl font-bold text-base transition-all duration-200"
+                <p
                   style={{
-                    background: 'linear-gradient(135deg, #00c9ff 0%, #3b82f6 100%)',
-                    color: '#fff',
                     fontFamily: 'var(--font-rubik)',
-                    letterSpacing: '0.03em',
-                    boxShadow: '0 0 32px rgba(0,201,255,0.2)',
-                    cursor: 'pointer',
+                    fontSize: '0.8rem',
+                    color: 'rgba(255,255,255,0.35)',
+                    textAlign: 'center',
+                    marginTop: 8,
                   }}
                 >
-                  כניסה לדשבורד 🚀
-                </button>
+                  לחץ על יום אימון כדי לראות את התרגילים 👆
+                </p>
               </div>
             )}
           </div>
