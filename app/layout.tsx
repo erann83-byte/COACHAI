@@ -28,6 +28,7 @@ export default function RootLayout({
         <Script
           src="https://cdn.userway.org/widget.js"
           data-account="LIkXmJYxYK"
+          data-position="left"
           strategy="afterInteractive"
         />
         <Script
