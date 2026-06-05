@@ -26,6 +26,11 @@ export default function RootLayout({
       <body>
         <ThemeProvider>{children}</ThemeProvider>
         <Script
+          src="https://cdn.userway.org/widget.js"
+          data-account="LIkXmJYxYK"
+          strategy="afterInteractive"
+        />
+        <Script
           id="chatbase-widget"
           strategy="afterInteractive"
           dangerouslySetInnerHTML={{
