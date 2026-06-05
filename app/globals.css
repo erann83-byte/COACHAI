@@ -2,6 +2,15 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+/* UserWay widget — force bottom left */
+#userwayAccessibilityIcon,
+.userway_buttons_reset {
+  top: auto !important;
+  bottom: 20px !important;
+  left: 20px !important;
+  right: auto !important;
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {

@@ -28,8 +28,7 @@ export default function RootLayout({
         <Script
           src="https://cdn.userway.org/widget.js"
           data-account="LIkXmJYxYK"
-          data-position="bottom-left"
-          strategy="afterInteractive"
+strategy="afterInteractive"
         />
         <Script
           id="chatbase-widget"
